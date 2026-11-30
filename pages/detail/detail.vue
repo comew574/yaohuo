@@ -1729,7 +1729,30 @@
 				return ''
 			},
 			isNativeImageUrl(url) {
-				return /(?:^https?:\/\/yaohuo\.me)?\/bbs\/upload\//i.test(String(url || ''))
+				// 原逻辑只认 /bbs/upload/，导致其他可用图（picDIY、attachments 等）
+				// 留在 mp-html 里渲染，加载失败就是灰色占位气泡。
+				// 纳入更多真实图片路径；同时排除表情/图标/装饰图。
+				const src = String(url || '')
+				if (!src) {
+					return false
+				}
+				if (this.isReplyDecorationImage(src, '')) {
+					return false
+				}
+				return /(?:^https?:\/\/yaohuo\.me)?\/(?:bbs\/upload|bbs\/attachments|bbs\/picDIY|uploadfile|attachments)\//i
+					.test(src)
+			},
+			isPlaceholderImageUrl(url) {
+				// 占位图/loading/spacer 一律不渲染，避免灰气泡
+				const src = String(url || '')
+				if (!src) {
+					return true
+				}
+				if (/^data:/i.test(src)) {
+					return true
+				}
+				return /(?:^|[\/_-])(?:blank|spacer|placeholder|loading|lazy|grey|gray|transparent)\.(?:gif|png|jpe?g|webp|svg)(?:[?#].*)?$/i
+					.test(src)
 			},
 			isHonorMedalImage(url, tag) {
 				const src = String(url || '')
@@ -1813,11 +1836,19 @@
 				return urls
 			},
 			removeNativeImageHtml(html) {
+				// 从 mp-html 内容里剔除三类图片：
+				//   1. 会被 comment.images 单独原生渲染的（isNativeImageUrl）
+				//   2. 占位/loading/spacer（isPlaceholderImageUrl）
+				//   3. 空 src / data: 内联
+				// 否则 mp-html 加载失败会显示灰色占位气泡。
 				return String(html || '').replace(/(?:<br\s*\/?>\s*)?<img\b[^>]*(?:src|data-src)\s*=\s*(["'])([^"']+)\1[^>]*>/ig,
 					(all, quote, src) => {
 						const url = this.getImageUrlFromLink(src) || this.normalizeMediaUrl(src)
-						return this.isNativeImageUrl(url) ? '' : all
-					})
+						if (!url || this.isPlaceholderImageUrl(url) || this.isNativeImageUrl(url)) {
+							return ''
+						}
+						return all
+					}).replace(/<img\b(?![^>]*(?:src|data-src)\s*=)[^>]*>/ig, '')
 			},
 			removeReplyDecorationHtml(html) {
 				return String(html || '').replace(/(?:<br\s*\/?>\s*)?<img\b[^>]*(?:src|data-src)\s*=\s*(["'])([^"']+)\1[^>]*>/ig,
@@ -2194,10 +2225,17 @@
 				const seen = {}
 				const result = []
 				;(oldImages || []).concat(newImages || []).forEach(url => {
-					if (url && !seen[url]) {
-						seen[url] = true
-						result.push(url)
+					const src = String(url || '').trim()
+					// 过滤空值、占位图、非图片链接，避免 comment.images 里混进坏 URL
+					if (!src || seen[src] || this.isPlaceholderImageUrl(src)) {
+						return
 					}
+					if (!/\.(?:gif|png|jpe?g|webp|bmp)(?:[?#].*)?$/i.test(src) &&
+						!/\/bbs\/(?:upload|attachments|picDIY)\//i.test(src)) {
+						return
+					}
+					seen[src] = true
+					result.push(src)
 				})
 				return result
 			},

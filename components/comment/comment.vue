@@ -50,7 +50,8 @@
 						</view>
 						<mp-html :content="comment.text" selectable domain="https://yaohuo.me"
 							containerStyle="line-height:20px;word-break: break-all;font-size:15px" :copyLink="false"
-							@linktap="linkTap"></mp-html>
+							:lazyLoad="false" :showImgMenu="false" @linktap="linkTap"
+							@error="mpHtmlError"></mp-html>
 						<view v-if="comment.images && comment.images.length" class="comment-image-list">
 							<image v-for="(img,imgIndex) in comment.images" :key="img" class="comment-native-image"
 								:src="img" mode="widthFix" @tap="previewCommentImages(comment.images,imgIndex)"
@@ -300,6 +301,10 @@
 					comment && comment.time || '',
 					index
 				].join('|')
+			},
+			mpHtmlError(e) {
+				// mp-html 内部错误（含图片加载失败）只记录，避免弹出失败占位气泡
+				console.log('[comment] mp-html error', e && (e.errMsg || e.detail || e))
 			},
 			normalizeReplyImageUrl(url) {
 				url = this.decodeHtmlText(String(url || '').trim())
